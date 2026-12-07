@@ -1,0 +1,1635 @@
+/*
+ * "Pick a station": the route game after the timeline.
+ *
+ * Follows main.css: square editorial surfaces, round map glyphs, serif for
+ * the narrative voice (results), sans for controls and data.
+ *
+ * Layout: on wide screens the trip panel floats over the left of the map,
+ * like the network explorer. Below 1024px it sits above the map, so the
+ * station lists never cover the ride.
+ *
+ * Z-index inside the stage: map 0 · caption and result 3 · panel 4 · station list 20.
+ */
+
+.game {
+  --panel-w: 25rem;
+  /* Map area to the right of the panel on wide screens (caption and result centre in it). */
+  --panel-space: 0px;
+
+  position: relative;
+  z-index: 2;
+  padding: clamp(3rem, 7vw, 5.5rem) 0 clamp(3rem, 7vw, 5rem);
+  background: var(--ink);
+  border-top: 1px solid var(--rule);
+}
+
+.game__intro {
+  max-width: calc(60rem + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.game__kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  font: 650 0.75rem/1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.game__kicker::before {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--line-6);
+  box-shadow: 0 0 0 3px rgb(93 220 165 / 0.2);
+}
+
+.game__title {
+  margin-top: 0.875rem;
+  font-family: var(--serif);
+  font-size: clamp(1.75rem, 1.3rem + 1.9vw, 2.875rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.game__dek {
+  max-width: 38rem;
+  margin-top: 0.875rem;
+  font-family: var(--serif);
+  font-size: clamp(1.0625rem, 0.98rem + 0.36vw, 1.25rem);
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.game__stage {
+  position: relative;
+  margin-top: clamp(1.5rem, 3.5vw, 2.5rem);
+}
+
+/* ------------------------------------------------------------------- map */
+
+.game__viewport {
+  position: relative;
+  height: 80vh;
+  min-height: 26rem;
+  max-height: 46rem;
+  overflow: hidden;
+  background: var(--land);
+  border-block: 1px solid var(--rule);
+  /* Keeps the ride's viewport clear of the fixed masthead when scrolled to. */
+  scroll-margin-top: var(--masthead-h);
+}
+
+@supports (height: 1svh) {
+  .game__viewport {
+    height: calc(100svh - var(--masthead-h) - 1rem);
+  }
+}
+
+/* Doubled class beats mapbox-gl.css (.mapboxgl-map { position: relative }). */
+.game__map.game__map {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 700ms ease;
+}
+
+.game__map[data-ready] {
+  opacity: 1;
+}
+
+/*
+ * A quiet note under the map while it loads, so a slow phone shows an empty
+ * box that says why. The map covers it as it fades in (its canvas is opaque),
+ * so nothing has to take it away; a map that fails takes it along with itself.
+ * Centred in the map area clear of the panel on wide screens.
+ */
+.game__viewport::before {
+  content: 'Loading the map\2026';
+  position: absolute;
+  inset: 0 0 0 var(--panel-space);
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  font: 600 0.75rem/1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  pointer-events: none;
+  animation: map-wait 1400ms ease-in-out infinite alternate;
+}
+
+@keyframes map-wait {
+  to {
+    opacity: 0.4;
+  }
+}
+
+/*
+ * Retired once the map is in (GameMap.reveal): hidden when the map's 700ms
+ * fade-in has covered it, and the pulse stopped, which under an opaque map
+ * would otherwise keep the page producing frames for as long as it was open.
+ */
+.game__viewport[data-map-ready]::before {
+  animation: none;
+  visibility: hidden;
+  transition: visibility 0s linear 700ms;
+}
+
+.game[data-map-failed] .game__viewport::before {
+  content: none;
+}
+
+.game__fallback {
+  position: absolute;
+  inset: auto var(--gutter) 1.5rem;
+  color: var(--text-2);
+  font: 400 0.9375rem/1.5 var(--sans);
+  text-align: center;
+}
+
+/* ----------------------------------------------------------------- panel */
+
+.game__panel {
+  position: relative;
+  z-index: 4;
+  margin: 0 var(--gutter) 1rem;
+  padding: 1.125rem 1.25rem 1.375rem;
+  background: rgb(15 20 26 / 0.96);
+  border: 1px solid var(--rule);
+  box-shadow: 0 1.25rem 2.5rem -1rem rgb(4 7 10 / 0.6);
+  font-family: var(--sans);
+}
+
+.game__panel:focus {
+  outline: none;
+}
+
+.game__form {
+  display: grid;
+  gap: 1rem;
+}
+
+/* Title and Reset share a row above the fields, so Reset never sits on them. */
+.game__panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2.25rem;
+  margin-bottom: 0.875rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.game__panel-title {
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.game__reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  margin-right: -0.5rem;
+  padding: 0.25rem 0.5rem;
+  background: none;
+  border: 0;
+  color: var(--text-2);
+  font: 600 0.8125rem/1 var(--sans);
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.game__reset:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .game__reset:hover {
+    color: var(--text-1);
+  }
+}
+
+.game__reset-icon,
+.game-btn__icon {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.game__hint {
+  margin-top: 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.nobr {
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------- station field */
+
+.picker {
+  position: relative;
+  scroll-margin-top: calc(var(--masthead-h) + 0.75rem);
+}
+
+.picker__label {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.picker__field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.picker__pin {
+  position: absolute;
+  left: 0.625rem;
+  display: grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 50%;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.picker__pin--from {
+  box-shadow: inset 0 0 0 2px var(--text-1);
+  color: var(--text-1);
+}
+
+.picker__pin--to {
+  background: var(--text-1);
+  color: var(--ink);
+}
+
+.picker__input {
+  width: 100%;
+  min-height: 3rem;
+  margin: 0;
+  padding: 0.5rem 2.5rem 0.5rem 2.625rem;
+  background: rgb(238 241 244 / 0.06);
+  border: 1px solid var(--rule-strong);
+  border-radius: 0;
+  color: var(--text-1);
+  /* 16px or more: iOS does not zoom the page when the field is focused. */
+  font: 500 1rem/1.2 var(--sans);
+  text-overflow: ellipsis;
+  appearance: none;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.picker__input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .picker__input:hover {
+    border-color: rgb(238 241 244 / 0.38);
+  }
+}
+
+.picker__input:focus {
+  outline: none;
+  background: rgb(238 241 244 / 0.09);
+  border-color: var(--text-1);
+}
+
+.picker[data-filled] .picker__input {
+  font-weight: 650;
+}
+
+.picker__chevron {
+  position: absolute;
+  right: 0.875rem;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: transform 220ms var(--ease-out);
+}
+
+.picker__input[aria-expanded='true'] ~ .picker__chevron {
+  transform: rotate(180deg);
+}
+
+.picker__popup {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  right: 0;
+  /* --room: what is left between the field and the keyboard or the screen's edge (StationPicker.fit). */
+  max-height: min(19rem, var(--room, 46vh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #151b23;
+  border: 1px solid var(--rule-strong);
+  box-shadow: 0 1rem 2rem -0.5rem rgb(4 7 10 / 0.85);
+  scrollbar-width: thin;
+  scrollbar-color: rgb(238 241 244 / 0.22) transparent;
+}
+
+.picker__list {
+  padding: 0.25rem 0;
+  list-style: none;
+}
+
+.picker__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.625rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.picker__option[data-active] {
+  background: rgb(238 241 244 / 0.1);
+}
+
+.picker__option[aria-selected='true'] .picker__name {
+  font-weight: 700;
+}
+
+.picker__option[aria-selected='true'] .picker__name::before {
+  content: '';
+  display: inline-block;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin: 0 0.5rem 0.125rem 0;
+  border-radius: 50%;
+  background: var(--text-1);
+}
+
+.picker__lines {
+  display: flex;
+  flex: none;
+  gap: 0.1875rem;
+}
+
+.picker__empty {
+  padding: 0.875rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+
+.badge--xs {
+  min-width: 1.3125rem;
+  height: 1.3125rem;
+  padding: 0 0.25rem;
+  font-size: 0.625rem;
+}
+
+/* --------------------------------------------------------------- options */
+
+.game-options {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+
+.game-options__title {
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+/* Only over the card in the middle of the map (below). */
+.game-options__kicker {
+  display: none;
+}
+
+/*
+ * Wide screens: a choice of routes waits in a card in the middle of the map
+ * until one is picked (see Game.placeOptions), centred in the map area clear
+ * of the panel like the ride's caption, with the map dimmed around it so the
+ * choice reads as the next step. The dimming is the card's own shadow, clipped
+ * by the viewport: the map behind stays live, so hovering an option still
+ * previews it and a station can still be tapped.
+ */
+.game-options[data-centered] {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: calc(var(--panel-space) + (100% - var(--panel-space)) / 2);
+  width: min(30rem, calc(100% - var(--panel-space) - 2.5rem));
+  max-height: calc(100% - 3rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 1.125rem 1.25rem 1.25rem;
+  background: rgb(15 20 26 / 0.97);
+  border: 1px solid var(--rule-strong);
+  box-shadow:
+    0 1.25rem 2.5rem -1rem rgb(4 7 10 / 0.75),
+    0 0 0 100vmax rgb(15 20 26 / 0.42);
+  font-family: var(--sans);
+  transform: translate(-50%, -50%);
+  animation: choose-in 280ms var(--ease-out) both;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(238 241 244 / 0.22) transparent;
+}
+
+@keyframes choose-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 0.75rem));
+  }
+}
+
+/* The same flag as "Pick a station" over the game: Line 6's running dot. */
+.game-options[data-centered] .game-options__kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.game-options[data-centered] .game-options__kicker::before {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--line-6);
+  box-shadow: 0 0 0 3px rgb(93 220 165 / 0.2);
+}
+
+/* In the card the heading speaks in the story's voice, like the result card's. */
+.game-options[data-centered] .game-options__title {
+  font-family: var(--serif);
+  font-size: 1.375rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.game-options[data-centered] .game-options__text {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.game-options[data-centered] .game-options__list {
+  margin-top: 0.875rem;
+}
+
+.game-options__text {
+  margin-top: 0.125rem;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.game-options__list {
+  display: grid;
+  gap: 0.375rem;
+  margin-top: 0.75rem;
+  list-style: none;
+}
+
+/*
+ * Two rows at every width: the lines and the numbers on top, the name and
+ * details under them. In one row the name was squeezed between a run of
+ * badges and the figures, so each option wrapped differently and nothing
+ * lined up down the list; this way the badges, the times and the names each
+ * start at the same place in every option.
+ */
+.route-btn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'lines figures go'
+    'text text go';
+  align-items: center;
+  gap: 0.4375rem 0.625rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.625rem 0.375rem 0.625rem 0.625rem;
+  background: rgb(238 241 244 / 0.05);
+  border: 1px solid transparent;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.route-btn:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .route-btn:hover {
+    background: rgb(238 241 244 / 0.1);
+  }
+
+  .route-btn:hover .route-btn__go {
+    color: var(--text-1);
+    transform: translateX(2px);
+  }
+}
+
+.route-btn[aria-pressed='true'] {
+  background: rgb(238 241 244 / 0.1);
+  border-color: var(--rule-strong);
+}
+
+.route-btn__lines {
+  grid-area: lines;
+  display: flex;
+  align-items: center;
+}
+
+.route-btn__to {
+  width: 0.4375rem;
+  height: 2px;
+  background: var(--rule-strong);
+}
+
+.route-btn__text {
+  grid-area: text;
+  display: grid;
+  min-width: 0;
+}
+
+.route-btn__name {
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.route-btn__meta {
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* "Fastest", "Cheapest": only on the one route that is. */
+.route-btn__tag {
+  display: inline-block;
+  margin-left: 0.375rem;
+  padding: 0.1875rem 0.3125rem 0.125rem;
+  vertical-align: 0.125em;
+  border: 1px solid var(--rule-strong);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* Time over fare, right-aligned like a price tag. */
+.route-btn__figures {
+  grid-area: figures;
+  display: grid;
+  justify-items: end;
+  gap: 0.125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.route-btn__time {
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.route-btn__fare {
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  color: var(--text-2);
+}
+
+.route-btn__go {
+  grid-area: go;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  transition:
+    color 160ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.route-btn__go svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* --------------------------------------------------------------- caption */
+
+.game-caption,
+.game-result {
+  position: absolute;
+  z-index: 3;
+  left: calc(var(--panel-space) + (100% - var(--panel-space)) / 2);
+  /* Clear of the Mapbox logo and, on phones, the back-to-top button. */
+  bottom: 3.75rem;
+  width: min(30rem, calc(100% - var(--panel-space) - 1.25rem));
+  font-family: var(--sans);
+  border: 1px solid var(--rule);
+  box-shadow: 0 1.25rem 2.5rem -1rem rgb(4 7 10 / 0.75);
+}
+
+/*
+ * Bracketed in line colour on both edges, like the quip on the result card.
+ * Riding, both edges are the line under the train; changing, the left edge is
+ * the line being left and the right the line being boarded, in the same order
+ * as the badges.
+ */
+.game-caption {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  background: rgb(15 20 26 / 0.95);
+  border-left: 3px solid var(--c-from, var(--c, var(--text-1)));
+  border-right: 3px solid var(--c, var(--text-1));
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 0.5rem);
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out),
+    border-color 220ms ease,
+    visibility 0s linear 220ms;
+}
+
+.game-caption[data-visible] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition-delay: 0s;
+}
+
+.game-caption[data-swap] .game-caption__badges,
+.game-caption[data-swap] .game-caption__body {
+  animation: caption-swap 260ms var(--ease-out) both;
+}
+
+.game-caption[data-swap] .game-caption__body {
+  animation-delay: 40ms;
+}
+
+@keyframes caption-swap {
+  from {
+    opacity: 0;
+    transform: translateY(0.3125rem);
+  }
+}
+
+.game-caption__badges {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* A small chevron between two line badges: from one line to the next. */
+.game-caption__arrow {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin: 0 0.1875rem 0 0.0625rem;
+  border-top: 1.75px solid var(--text-2);
+  border-right: 1.75px solid var(--text-2);
+  transform: rotate(45deg);
+}
+
+.game-caption__body {
+  display: grid;
+  min-width: 0;
+}
+
+.game-caption__title {
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.game-caption__text {
+  margin-top: 0.0625rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+/* The trip clock, counting as the train runs, and the fares. */
+.game-caption__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.75rem;
+  margin-top: 0.3125rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-caption__clock {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.game-caption__clock-icon {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  margin-right: 0.3125rem;
+  fill: none;
+  stroke: var(--c, currentColor);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.game-caption__minute {
+  display: inline-block;
+  text-align: right;
+}
+
+.game-caption__figure {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.game-caption__skip {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.625rem;
+  background: none;
+  border: 1px solid var(--rule-strong);
+  color: var(--text-2);
+  font: 600 0.75rem/1 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.game-caption__skip:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .game-caption__skip:hover {
+    color: var(--text-1);
+    border-color: var(--text-2);
+  }
+}
+
+/* ---------------------------------------------------------------- result */
+
+.game-result {
+  max-height: calc(100% - 5rem);
+  overflow-y: auto;
+  padding: 1.125rem 1.25rem 1.125rem;
+  background: rgb(15 20 26 / 0.97);
+  border-top: 3px solid var(--c, var(--text-1));
+  transform: translateX(-50%);
+  animation: result-in 300ms var(--ease-out) both;
+}
+
+@keyframes result-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 0.75rem);
+  }
+}
+
+/* Close: top right, clear of the kicker. */
+.game-result__close {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  background: none;
+  border: 0;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.game-result__close:active {
+  transform: scale(0.92);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .game-result__close:hover {
+    background: rgb(238 241 244 / 0.08);
+    color: var(--text-1);
+  }
+}
+
+.game-result__close svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+
+/* Closing: a short fade, down and out. */
+.game-result[data-closing] {
+  pointer-events: none;
+  animation: result-out 160ms var(--ease-out) both;
+}
+
+.game[data-map-failed] .game-result[data-closing] {
+  animation-name: result-out-flow;
+}
+
+@keyframes result-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, 0.5rem);
+  }
+}
+
+@keyframes result-out-flow {
+  to {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+.game-result__kicker {
+  padding-right: 2.25rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.game-result__title {
+  margin-top: 0.4375rem;
+  font-family: var(--serif);
+  font-size: clamp(1.1875rem, 1.05rem + 0.55vw, 1.4375rem);
+  font-weight: 500;
+  line-height: 1.22;
+  text-wrap: balance;
+}
+
+.game-result__text {
+  margin-top: 0.5rem;
+  font-family: var(--serif);
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.trip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.375rem;
+  margin-top: 0.875rem;
+  list-style: none;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.trip__ride {
+  display: flex;
+  align-items: center;
+}
+
+/* The ride drawn in its line colour on either side of the badge. */
+.trip__ride::before,
+.trip__ride::after {
+  content: '';
+  width: 0.5rem;
+  height: 3px;
+  background: var(--c);
+}
+
+.game-result__meta {
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Travel time and fare, side by side. */
+.game-result__stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0.75rem;
+  border-block: 1px solid var(--rule);
+}
+
+.stat {
+  padding: 0.5rem 0.75rem 0.5625rem 0;
+}
+
+/* No browser indent on the figures. */
+.stat dd {
+  margin-inline-start: 0;
+}
+
+.stat + .stat {
+  padding-left: 0.875rem;
+  border-left: 1px solid var(--rule);
+}
+
+.stat__label {
+  font-size: 0.6875rem;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.stat__value {
+  margin-top: 0.25rem;
+  /* Eases down on the narrowest phones, so "~1 hr 26 min" stays on one line in its half of the card. */
+  font-size: clamp(1.1875rem, 6.2vw, 1.375rem);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat__note {
+  margin-top: 0.1875rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+/* A line about the numbers, bracketed in the trip's colour. */
+.game-result__quip {
+  margin-top: 0.625rem;
+  padding-inline: 0.75rem;
+  border-inline: 2px solid var(--c, var(--text-2));
+  font-family: var(--serif);
+  font-size: 1rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+/* What of the trip runs today: tinted, with Line 6's running dot. */
+.game-result__today {
+  margin-top: 0.75rem;
+  padding: 0.625rem 0.75rem 0.6875rem;
+  background: rgb(93 220 165 / 0.07);
+  border: 1px solid rgb(93 220 165 / 0.22);
+}
+
+.game-result__today-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.game-result__today-title::before {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--line-6);
+  box-shadow: 0 0 0 3px rgb(93 220 165 / 0.2);
+}
+
+.game-result__today-text {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+/* A trip with changes, leg by leg: folded away on phones until asked for. */
+.game-result__steps {
+  margin-top: 0.5rem;
+}
+
+.game-result__steps-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  list-style: none;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.game-result__steps-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.game-result__steps-toggle svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 220ms var(--ease-out);
+}
+
+.game-result__steps[open] .game-result__steps-toggle svg {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .game-result__steps-toggle:hover {
+    color: var(--text-1);
+  }
+}
+
+.legs {
+  list-style: none;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.legs__row {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr) auto 3.25rem;
+  align-items: center;
+  column-gap: 0.625rem;
+  padding: 0.4375rem 0;
+}
+
+.legs__row + .legs__row {
+  border-top: 1px solid var(--rule);
+}
+
+.legs__mark {
+  display: grid;
+  place-items: center;
+}
+
+.legs__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 2px solid var(--text-3);
+  border-radius: 50%;
+}
+
+.legs__text {
+  display: grid;
+  min-width: 0;
+}
+
+.legs__name {
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.legs__row--change .legs__name {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.legs__detail {
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+.legs__time,
+.legs__fare {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.legs__time {
+  font-weight: 600;
+}
+
+.legs__fare {
+  color: var(--text-2);
+}
+
+/* Where the numbers come from. */
+.game-result__basis {
+  margin-top: 0.5rem;
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  color: var(--text-3);
+  text-wrap: pretty;
+}
+
+.game-result__alt {
+  margin-top: 1rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--rule);
+}
+
+.game-result__alt-title {
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.game-result__alt-text {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.game-result__alt .route-btn {
+  margin-top: 0.625rem;
+}
+
+.game-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  margin-top: 1rem;
+  padding: 0.5rem 1rem;
+  background: var(--text-1);
+  border: 0;
+  color: var(--ink);
+  font: 650 0.875rem/1 var(--sans);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.game-btn:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .game-btn:hover {
+    background: #fff;
+  }
+
+  .game-btn--quiet:hover {
+    background: rgb(238 241 244 / 0.08);
+    border-color: var(--text-2);
+  }
+}
+
+/* Secondary to the suggested route above it. */
+.game-btn--quiet {
+  background: none;
+  border: 1px solid var(--rule-strong);
+  color: var(--text-1);
+}
+
+/* ------------------------------------------------------------ map markers */
+
+.game-pin {
+  pointer-events: none;
+}
+
+.game-pin__inner {
+  display: grid;
+  justify-items: center;
+  animation: pin-drop 340ms var(--ease-out) both;
+}
+
+.game-pin__head {
+  display: grid;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 50%;
+  font: 700 0.75rem/1 var(--sans);
+  box-shadow: 0 0.375rem 0.75rem rgb(4 7 10 / 0.6);
+}
+
+.game-pin__stem {
+  width: 2px;
+  height: 0.4375rem;
+  background: var(--text-1);
+}
+
+.game-pin--from .game-pin__head {
+  background: var(--ink);
+  color: var(--text-1);
+  box-shadow:
+    inset 0 0 0 2px var(--text-1),
+    0 0.375rem 0.75rem rgb(4 7 10 / 0.6);
+}
+
+.game-pin--to .game-pin__head {
+  background: var(--text-1);
+  color: var(--ink);
+}
+
+@keyframes pin-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75rem);
+  }
+}
+
+.game-train {
+  pointer-events: none;
+}
+
+.game-train__body {
+  position: relative;
+  display: block;
+  width: 1.75rem;
+  height: 0.75rem;
+  border-radius: 999px;
+  background: #f4f6f7;
+  box-shadow:
+    0 0 0 2px var(--c, var(--line-6)),
+    0 0 0 4px rgb(15 20 26 / 0.7),
+    0 0.25rem 0.75rem rgb(4 7 10 / 0.6);
+  transition:
+    transform 240ms var(--ease-out),
+    opacity 200ms ease;
+}
+
+/* A soft glow in the line colour, so the train stays easy to find when the camera pulls back. */
+.game-train__halo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3rem;
+  height: 3rem;
+  margin: -1.5rem 0 0 -1.5rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--c, var(--line-6)) 0%, transparent 68%);
+  opacity: 0.35;
+  animation: halo 1600ms ease-in-out infinite alternate;
+}
+
+@keyframes halo {
+  to {
+    opacity: 0.12;
+    transform: scale(1.35);
+  }
+}
+
+/* Out and back in at the change: a shrink and a fade, not a vanishing point. */
+.game-train[data-switching] .game-train__body {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.game-train[data-switching] .game-train__halo {
+  opacity: 0;
+}
+
+.game-ripple {
+  width: 2rem;
+  height: 2rem;
+  pointer-events: none;
+}
+
+.game-ripple__ring,
+.game-ripple::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--c, var(--text-1));
+}
+
+.game-ripple::before {
+  content: '';
+  opacity: 0.6;
+}
+
+.game-ripple__ring {
+  animation: ripple 1800ms var(--ease-out) infinite;
+}
+
+.map-tip__action {
+  margin-top: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+
+/* ------------------------------------------------ phones and small tablets */
+
+/*
+ * The panel sits above the map here, so every line of it pushes the map
+ * further down: tighter spacing throughout. The station list is sized by
+ * script to the room left above the keyboard (StationPicker.fit).
+ */
+@media (max-width: 1023px) {
+  .game__panel {
+    padding: 0.875rem 1rem 1rem;
+  }
+
+  .game__panel-head {
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.625rem;
+  }
+
+  .game__form {
+    gap: 0.75rem;
+  }
+
+  .game__hint {
+    margin-top: 0.75rem;
+  }
+
+  .game-options {
+    margin-top: 0.875rem;
+    padding-top: 0.875rem;
+  }
+}
+
+/* A short screen: the map is never taller than what is left of it under the masthead. */
+@media (max-height: 540px) {
+  .game__viewport {
+    min-height: 15rem;
+  }
+}
+
+/*
+ * The ride's caption on a phone: squeezed between the badges and "Skip ride",
+ * its text ran six lines deep and hid the middle of the map. The badges and
+ * the button share the top row; the words get the card's full width.
+ */
+@media (max-width: 479px) {
+  .game-caption {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'badges skip'
+      'body body';
+    row-gap: 0.25rem;
+    padding: 0.5rem 0.625rem 0.625rem;
+  }
+
+  .game-caption__badges {
+    grid-area: badges;
+  }
+
+  .game-caption__body {
+    grid-area: body;
+  }
+
+  .game-caption__skip {
+    grid-area: skip;
+  }
+}
+
+/*
+ * A phone held sideways: a few hundred pixels of height. Stacked, the fields
+ * and the map were never on screen together and the map ran past the bottom
+ * edge. Side by side, the panel keeps to the left and the map takes the rest
+ * of one screen. The script needs nothing different: the panel is beside the
+ * map, not on it, just as it is above it on a phone held upright.
+ */
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 560px) and (max-width: 1023px) {
+  .game__stage {
+    display: grid;
+    grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 0.75rem;
+  }
+
+  .game__panel {
+    margin: 0 0 0 var(--gutter);
+  }
+
+  /* A choice of routes runs the panel past the screen: the map stays beside it, previews and all. */
+  .game__viewport {
+    position: sticky;
+    top: calc(var(--masthead-h) + 0.5rem);
+    border-left: 1px solid var(--rule);
+  }
+
+  /* The ride's caption and the result card get the height back from the corners' clearance. */
+  .game-caption,
+  .game-result {
+    bottom: 2.25rem;
+  }
+
+  .game-result {
+    max-height: calc(100% - 3rem);
+  }
+}
+
+/* ------------------------------------------------------------ wide screens */
+
+@media (min-width: 1024px) {
+  .game {
+    --panel-space: calc(var(--step-inset) + var(--panel-w) + 1rem);
+  }
+
+  .game__viewport {
+    height: calc(100vh - var(--masthead-h) - 2rem);
+    min-height: 36rem;
+    max-height: 52rem;
+  }
+
+  @supports (height: 1svh) {
+    .game__viewport {
+      height: calc(100svh - var(--masthead-h) - 2rem);
+    }
+  }
+
+  .game__panel {
+    position: absolute;
+    top: 1.5rem;
+    left: var(--step-inset);
+    width: var(--panel-w);
+    margin: 0;
+    padding: 1.25rem 1.5rem 1.5rem;
+  }
+
+  .game-caption,
+  .game-result {
+    bottom: 2.75rem;
+  }
+
+  /*
+   * Room enough for the time and the fare side by side on the top row, level
+   * with the badges: each option stays as short as it was in one row, so a
+   * list of three still fits under the fields on a 768px-tall laptop screen.
+   */
+  .route-btn {
+    row-gap: 0.3125rem;
+    padding-block: 0.5rem;
+  }
+
+  .route-btn__figures {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+}
+
+/* ------------------------------------------------------ map failed to load */
+
+.game[data-map-failed] .game__viewport {
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0 var(--gutter);
+  background: none;
+  border: 0;
+}
+
+.game[data-map-failed] .game__map {
+  display: none;
+}
+
+.game[data-map-failed] .game__fallback {
+  position: static;
+  margin-top: 0.5rem;
+}
+
+.game[data-map-failed] .game-result {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  width: auto;
+  max-width: 30rem;
+  max-height: none;
+  margin: 1rem auto 0;
+  transform: none;
+  animation-name: result-in-flow;
+}
+
+@keyframes result-in-flow {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .game[data-map-failed] .game__stage {
+    display: grid;
+    grid-template-columns: var(--panel-w) minmax(0, 30rem);
+    align-items: start;
+    justify-content: center;
+    gap: 2rem;
+    padding-inline: var(--gutter);
+  }
+
+  .game[data-map-failed] .game__panel {
+    position: relative;
+    top: auto;
+    left: auto;
+  }
+
+  .game[data-map-failed] .game__viewport {
+    padding: 0;
+  }
+
+  .game[data-map-failed] .game-result {
+    margin-top: 0;
+  }
+}
+
+/* ---------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .game__viewport::before,
+  .game-pin__inner,
+  .game-caption[data-swap] .game-caption__badges,
+  .game-caption[data-swap] .game-caption__body,
+  .game-train__halo,
+  .game-ripple__ring {
+    animation: none;
+  }
+
+  .game-result,
+  .game-options[data-centered] {
+    animation-name: result-fade;
+  }
+
+  .game[data-map-failed] .game-result {
+    animation-name: result-fade;
+  }
+
+  .game-caption,
+  .game-caption[data-visible] {
+    transform: translate(-50%, 0);
+  }
+
+  .route-btn,
+  .game-btn,
+  .game__reset,
+  .game-caption__skip {
+    transition-property: background-color, border-color, color;
+  }
+}
+
+@keyframes result-fade {
+  from {
+    opacity: 0;
+  }
+}
